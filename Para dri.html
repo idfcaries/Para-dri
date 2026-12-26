@@ -1,0 +1,757 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Pra Dri 💛</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-user-select:none;user-select:none;touch-action:none}
+html,body{height:100%;overflow:hidden;background:#5ec8ff;font-family:system-ui,-apple-system,sans-serif}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+.box{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);width:min(88vw,440px);background:#fff8f0;border:4px solid #3a1d55;border-radius:16px;padding:22px 20px;text-align:center;color:#3a1d55;box-shadow:0 8px 0 #3a1d55;display:none;z-index:10}
+.box p{font-size:clamp(17px,4.6vw,22px);line-height:1.45;margin-bottom:18px}
+.btn{display:inline-block;margin:6px;padding:12px 18px;border:3px solid #3a1d55;border-radius:12px;background:#ffd23f;color:#3a1d55;font-weight:700;font-size:16px;cursor:pointer;box-shadow:0 4px 0 #3a1d55}
+.btn:active{transform:translateY(3px);box-shadow:0 1px 0 #3a1d55}
+#controls{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:flex-end;padding:14px;z-index:5}
+.pad{display:flex;gap:12px}
+.ctl{width:76px;height:76px;border-radius:50%;background:rgba(255,255,255,.4);border:3px solid rgba(255,255,255,.8);color:#3a1d55;font-size:26px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.ctl.big{width:88px;height:88px;background:rgba(255,210,63,.6)}
+.start{position:fixed;inset:0;background:linear-gradient(#5ec8ff,#d9f3ff);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;z-index:20;padding:20px;text-align:center}
+.start h1{color:#3a1d55;font-size:clamp(32px,9vw,56px);text-shadow:0 4px 0 #fff}
+.start p{color:#3a1d55;font-size:16px;opacity:.85}
+.start .btn{font-size:22px;padding:16px 36px}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="start" class="start">
+  <h1>Pra Dri 💛</h1>
+  <p>Use ◀ ▶ para dirigir e A para pular</p>
+  <button id="startBtn" class="btn">Começar</button>
+</div>
+<div id="box" class="box"></div>
+<div id="controls">
+  <div class="pad">
+    <button class="ctl" data-k="left">◀</button>
+    <button class="ctl" data-k="right">▶</button>
+  </div>
+  <div class="pad">
+    <button class="ctl big" data-k="jump">A</button>
+  </div>
+</div>
+
+<script>
+/* ==========================================================
+   DECLARAÇÕES: troque os textos aqui.
+   Cada linha vira um bloco "?" que ela encontra no caminho.
+   ========================================================== */
+const D = {
+  inicio: [
+    "Obrigada por não desistir de nós, mesmo que tenhamos momentos difíceis. Estamos na nossa segunda mudança, em breve a terceira. Mesmo que sejam difíceis, eu não quero desistir da gente. Pelo contrário, que sempre possamos mudar pro melhor.",
+    "Eu te amo! Você é linda! Obrigada por me entender do jeito que eu sou. Eu te admiro demais. Amo enxugar suas costas, levar remedinho na sua mão, dirigir pra você e principalmente cozinhar."
+  ],
+  castelo: [
+    "Amo quando você dirige, cuida de nós, pergunta como estou, pensa novamente em um novo plano que possa ser melhor e mais confortável."
+  ],
+  casa: [
+    "Amo assistir IPTV com você, ver nossas coisas, desenhos, documentários, rir e chorar juntas do que assistimos."
+  ],
+  meio: [
+    "Admiro muito você e a forma que trabalha, sempre uma dedicação que eu jamais presenciei antes. Você é inigualável e imperdível."
+  ],
+  fim: [
+    "Obrigada por ler e jogar… amo terminar mais um ano com você! 💛"
+  ]
+};
+
+/* ============================ SETUP ============================ */
+const cv = document.getElementById('game');
+const ctx = cv.getContext('2d');
+const box = document.getElementById('box');
+const GROUND = 160, PW = 24, PH = 14;
+
+let dpr = 1, S = 2, VW = 170, CSSW = 0, CSSH = 0, OFF = 0;
+let P, ents = [], forkX = 0, worldLen = 0, dialog = false, camX = 0;
+let clouds = [], hills = [];
+let JUMP = false;
+let started = false;
+let ending = false, A = null, meetX = 0;
+let celebrating = false, celebrateT = 0, night = 0, fireworks = [], stars = null;
+const K = { left: false, right: false };
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  CSSW = innerWidth; CSSH = innerHeight;
+  cv.width = CSSW * dpr; cv.height = CSSH * dpr;
+  S = Math.max(1.4, Math.min(CSSH / 200, CSSW / 170));
+  VW = CSSW / S;
+  OFF = CSSH * 0.7 - GROUND * S;
+}
+addEventListener('resize', resize);
+
+function setupDecor() {
+  clouds = []; hills = [];
+  for (let i = 0; i < 60; i++) clouds.push({ x: Math.random() * 4000, y: 20 + Math.random() * 60, s: 0.8 + Math.random() * 0.8 });
+  for (let i = 0; i < 40; i++) hills.push({ x: Math.random() * 4000, h: 20 + Math.random() * 30, w: 60 + Math.random() * 60 });
+}
+
+function resetGame() {
+  P = { x: 12, y: GROUND - PH, vy: 0, on: true, face: 1, step: 0 };
+  ents = []; dialog = false; camX = 0;
+  let x = 120;
+  D.inicio.forEach(t => { ents.push({ k: 'block', x, t, used: false }); x += 90; });
+  forkX = x + 40;
+  ents.push({ k: 'fork', x: forkX, done: false });
+  worldLen = forkX + 400;
+}
+
+/* ============================ DIÁLOGOS ============================ */
+function showBox(text, buttons) {
+  box.innerHTML = '';
+  const p = document.createElement('p');
+  p.textContent = text;
+  box.appendChild(p);
+  buttons.forEach(b => {
+    const el = document.createElement('button');
+    el.className = 'btn';
+    el.textContent = b.label;
+    el.onclick = b.fn;
+    box.appendChild(el);
+  });
+  box.style.display = 'block';
+  dialog = true;
+}
+function closeBox() { box.style.display = 'none'; dialog = false; }
+
+function showLines(lines, after) {
+  let i = 0;
+  const next = () => {
+    const line = lines[i++];
+    const last = i >= lines.length;
+    showBox(line, [{ label: last ? '❤' : 'Próxima ▶', fn: () => {
+      if (!last) next();
+      else { closeBox(); if (after) after(); }
+    } }]);
+  };
+  next();
+}
+
+function showRestart() {
+  showBox('Quer ver de novo?', [
+    { label: '🔁 Recomeçar', fn: () => location.reload() }
+  ]);
+}
+
+function showFork() {
+  showBox('Por onde você quer começar?', [
+    { label: '🏰 Castelo', fn: () => chooseBranch('castelo') },
+    { label: '🏠 Casa azul', fn: () => chooseBranch('casa') }
+  ]);
+}
+
+function chooseBranch(c) {
+  closeBox();
+  let x = forkX + 150;
+  D[c].forEach(t => { ents.push({ k: 'block', x, t, used: false }); x += 90; });
+  D.meio.forEach(t => { ents.push({ k: 'block', x, t, used: false }); x += 90; });
+  ents.push({ k: 'end', x: x + 30, done: false });
+  worldLen = x + 160;
+}
+
+/* ============================ UPDATE ============================ */
+// Fogos em formato de coração (coordenadas da tela)
+function makeBurst() {
+  const x = CSSW * (0.15 + Math.random() * 0.7);
+  const y = CSSH * (0.12 + Math.random() * 0.35);
+  const col = ['#ff4d8d', '#2f7bff', '#ffd23f', '#ffffff'][Math.floor(Math.random() * 4)];
+  const sc = Math.min(CSSW, CSSH) / 500;
+  for (let i = 0; i < 48; i++) {
+    const t = (i / 48) * Math.PI * 2;
+    const hx = 16 * Math.pow(Math.sin(t), 3);
+    const hy = -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t));
+    fireworks.push({ x, y, vx: hx * sc * 0.1, vy: hy * sc * 0.1, life: 90, col });
+  }
+}
+
+function drawFireworks() {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const p of fireworks) {
+    ctx.globalAlpha = Math.max(0, p.life / 90);
+    ctx.fillStyle = p.col;
+    ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// Motinha elétrica (origem: centro do chão, sob a pessoa)
+function scooter(cx) {
+  ctx.save();
+  ctx.translate(cx, GROUND);
+  ctx.fillStyle = '#222';
+  ctx.beginPath(); ctx.arc(-6, -2.6, 2.6, 0, Math.PI * 2); ctx.arc(6, -2.6, 2.6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#2f7bff';
+  ctx.fillRect(-8, -6.5, 16, 3);
+  ctx.fillStyle = '#444';
+  ctx.fillRect(-9, -16, 1.4, 10);
+  ctx.fillRect(-11, -16.6, 4, 1.2);
+  ctx.fillStyle = '#fff6a0';
+  ctx.fillRect(-10.8, -15.4, 1, 1);
+  ctx.restore();
+}
+
+// Pôster com coração azul, segurado com o braço esticado para a Dri
+function banner(cx) {
+  const x = cx - 25, y = GROUND - 38, w = 13, h = 13;
+  ctx.strokeStyle = '#2b2b2b'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(cx - 6, GROUND - 17); ctx.lineTo(x + w, y + h); ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#2f7bff'; ctx.lineWidth = 0.8;
+  ctx.strokeRect(x, y, w, h);
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2);
+  ctx.scale(0.4, 0.4);
+  heart(0, 0, '#2f7bff');
+  ctx.restore();
+}
+
+// Cena final: a Dri sai do carro e anda até você
+function startEnding(x) {
+  ending = true;
+  meetX = x;
+  playEndingSound();
+  A = { x: P.x + 8, walking: true, step: 0 };
+  JUMP = false;
+}
+
+function update() {
+  if (!started) return;
+  updateEngineSound();
+  if (ending) {
+    if (A.walking) {
+      A.x += 1.1;
+      A.step += 0.4;
+      if (A.x >= meetX - 18) { A.walking = false; celebrating = true; showLines(D.fim, showRestart); }
+    }
+    if (celebrating) {
+      night = Math.min(1, night + 0.008);
+      celebrateT++;
+      if (celebrateT % 35 === 1) makeBurst();
+    }
+    for (const p of fireworks) {
+      p.x += p.vx; p.y += p.vy;
+      p.vx *= 0.985; p.vy *= 0.985; p.vy += 0.005;
+      p.life--;
+    }
+    fireworks = fireworks.filter(p => p.life > 0);
+    camX = Math.max(0, Math.min(A.x - VW * 0.35, worldLen - VW));
+    return;
+  }
+  if (!dialog) {
+    const dir = (K.right ? 1 : 0) - (K.left ? 1 : 0);
+    P.x += dir * 1.5;
+    if (dir) { P.face = dir; P.step += 0.3; }
+    if (JUMP && P.on) { P.vy = -4.8; P.on = false; }
+    JUMP = false;
+    P.vy += 0.26;
+    P.y += P.vy;
+    if (P.y + PH >= GROUND) { P.y = GROUND - PH; P.vy = 0; P.on = true; }
+    P.x = Math.max(0, Math.min(P.x, worldLen - PW));
+
+    for (const e of ents) {
+      if (e.k === 'block' && !e.used && P.x + PW > e.x && P.x < e.x + 14) {
+        e.used = true; showLines([e.t]); break;
+      }
+      if (e.k === 'fork' && !e.done && P.x + PW > e.x - 10) {
+        e.done = true; playBrake(); showFork(); break;
+      }
+      if (e.k === 'end' && !e.done && P.x + PW > e.x) {
+        e.done = true; startEnding(e.x); break;
+      }
+    }
+  } else {
+    JUMP = false;
+  }
+  camX = Math.max(0, Math.min(P.x - VW * 0.35, worldLen - VW));
+}
+
+/* ============================ DRAW ============================ */
+function cloud(x, y, s) {
+  ctx.beginPath();
+  ctx.arc(x, y, 10 * s, 0, Math.PI * 2);
+  ctx.arc(x + 12 * s, y - 4 * s, 12 * s, 0, Math.PI * 2);
+  ctx.arc(x + 24 * s, y, 10 * s, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function block(e) {
+  const y = GROUND - 30;
+  ctx.fillStyle = e.used ? '#c9a66b' : '#ffd23f';
+  ctx.fillRect(e.x, y, 14, 14);
+  ctx.strokeStyle = '#8a5a00'; ctx.lineWidth = 1;
+  ctx.strokeRect(e.x, y, 14, 14);
+  if (!e.used) {
+    ctx.fillStyle = '#8a5a00';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('?', e.x + 7, y + 11);
+    ctx.textAlign = 'left';
+  }
+}
+
+function castle(x) {
+  const b = GROUND;
+  ctx.fillStyle = '#9aa3b8';
+  ctx.fillRect(x, b - 50, 50, 50);
+  ctx.fillRect(x - 6, b - 70, 14, 70);
+  ctx.fillRect(x + 42, b - 70, 14, 70);
+  ctx.fillStyle = '#5a3d7a';
+  ctx.beginPath(); ctx.moveTo(x - 6, b - 70); ctx.lineTo(x + 1, b - 86); ctx.lineTo(x + 8, b - 70); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(x + 42, b - 70); ctx.lineTo(x + 49, b - 86); ctx.lineTo(x + 56, b - 70); ctx.fill();
+  ctx.fillStyle = '#3a2a20';
+  ctx.fillRect(x + 18, b - 24, 14, 24);
+  ctx.fillStyle = '#3a1d55';
+  ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('Castelo', x + 25, b - 92);
+  ctx.textAlign = 'left';
+}
+
+function house(x) {
+  const b = GROUND;
+  ctx.fillStyle = '#3a7bd5';
+  ctx.fillRect(x, b - 40, 50, 40);
+  ctx.fillStyle = '#1d4f99';
+  ctx.beginPath(); ctx.moveTo(x - 6, b - 40); ctx.lineTo(x + 25, b - 64); ctx.lineTo(x + 56, b - 40); ctx.fill();
+  ctx.fillStyle = '#fff8f0';
+  ctx.fillRect(x + 8, b - 28, 10, 10);
+  ctx.fillStyle = '#7a4a22';
+  ctx.fillRect(x + 32, b - 22, 10, 22);
+  ctx.fillStyle = '#3a1d55';
+  ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('Casa azul', x + 25, b - 72);
+  ctx.textAlign = 'left';
+}
+
+function heart(x, y, col = '#ff4d8d') {
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.arc(x - 6, y - 6, 7, 0, Math.PI * 2);
+  ctx.arc(x + 6, y - 6, 7, 0, Math.PI * 2);
+  ctx.moveTo(x - 13, y - 4); ctx.lineTo(x, y + 12); ctx.lineTo(x + 13, y - 4);
+  ctx.fill();
+}
+
+function wheel(x, y, spin) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.fillStyle = '#222';
+  ctx.beginPath(); ctx.arc(0, 0, 2.6, 0, Math.PI * 2); ctx.fill();
+  ctx.rotate(spin);
+  ctx.fillStyle = '#c8c8c8';
+  ctx.fillRect(-1.6, -0.3, 3.2, 0.6);
+  ctx.fillRect(-0.3, -1.6, 0.6, 3.2);
+  ctx.restore();
+}
+
+// Peugeot 208 cinza com a Dri dirigindo (origem: centro da base do carro)
+function player() {
+  const spin = P.step * 2;
+  ctx.save();
+  ctx.translate(P.x + PW / 2, P.y);
+  ctx.scale(P.face, 1);
+
+  // carroceria
+  ctx.fillStyle = '#8c9096';
+  ctx.fillRect(-12, 5, 24, 6);
+  ctx.fillRect(-12, 5, 24, 1.2);
+  // teto / cabine (hatch)
+  ctx.fillStyle = '#7a7f86';
+  ctx.beginPath();
+  ctx.moveTo(-8, 5); ctx.lineTo(-6, 0.5); ctx.lineTo(7, 0.5); ctx.lineTo(9, 5); ctx.closePath();
+  ctx.fill();
+  // vidros
+  ctx.fillStyle = '#bfe6ff';
+  ctx.beginPath();
+  ctx.moveTo(-7, 4.6); ctx.lineTo(-5.5, 1.4); ctx.lineTo(-1, 1.4); ctx.lineTo(-1, 4.6); ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(0, 4.6); ctx.lineTo(0, 1.4); ctx.lineTo(6.2, 1.4); ctx.lineTo(8, 4.6); ctx.closePath();
+  ctx.fill();
+  // Dri no banco do motorista
+  ctx.fillStyle = '#ffd7b0';
+  ctx.beginPath(); ctx.arc(3.6, 2.6, 1.3, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#5a2d0c';
+  ctx.beginPath(); ctx.arc(3.6, 2.2, 1.5, Math.PI, 0); ctx.fill();
+  // detalhes
+  ctx.fillStyle = '#fff6a0';
+  ctx.fillRect(11, 6.2, 1.6, 1.6);
+  ctx.fillStyle = '#ff4d4d';
+  ctx.fillRect(-12, 6.2, 1.2, 1.8);
+  ctx.fillStyle = '#5c6066';
+  ctx.fillRect(-12, 10, 24, 0.6);
+  ctx.fillStyle = '#3a3d42';
+  ctx.font = '2.4px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('208', 0, 9.2);
+
+  // rodas
+  wheel(-7, 11.4, spin);
+  wheel(7, 11.4, spin);
+  ctx.restore();
+}
+
+// Brasília em pixel art: marcos ao fundo (parallax lento) e superquadras (parallax médio)
+const LANDMARK_PATTERN = ['congresso', 'catedral', 'tv', 'congresso', 'catedral', 'tv'];
+
+function drawLandmark(type, x) {
+  const b = GROUND;
+  if (type === 'catedral') {
+    ctx.fillStyle = '#d6d9e2';
+    ctx.beginPath(); ctx.moveTo(x - 18, b); ctx.lineTo(x - 8, b - 40); ctx.lineTo(x + 8, b - 40); ctx.lineTo(x + 18, b); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#9aa3b8';
+    for (let i = -6; i <= 6; i += 3) ctx.fillRect(x + i - 0.6, b - 40, 1.2, 40);
+    ctx.fillStyle = '#c9ccd6';
+    ctx.fillRect(x - 2, b - 52, 4, 12);
+    ctx.fillRect(x - 5, b - 46, 10, 2);
+  } else if (type === 'congresso') {
+    ctx.fillStyle = '#e6e9f0';
+    ctx.fillRect(x - 22, b - 8, 44, 8);
+    ctx.beginPath(); ctx.arc(x - 8, b - 8, 9, Math.PI, 0); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + 8, b - 8, 9, Math.PI, 0); ctx.fill();
+    ctx.fillRect(x - 2, b - 40, 4, 32);
+    ctx.fillRect(x - 6, b - 42, 12, 3);
+  } else { // torre de TV
+    ctx.fillStyle = '#8a8fa3';
+    ctx.beginPath(); ctx.moveTo(x - 2, b); ctx.lineTo(x, b - 70); ctx.lineTo(x + 2, b); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e6e9f0';
+    ctx.fillRect(x - 5, b - 46, 10, 2);
+    ctx.fillRect(x - 3, b - 60, 6, 2);
+  }
+}
+
+function quadra(x, h) {
+  const b = GROUND;
+  ctx.fillStyle = '#ece8de';
+  ctx.fillRect(x, b - h, 46, h - 6);
+  ctx.fillStyle = '#8fb9cf';
+  for (let wy = b - h + 4; wy < b - 12; wy += 7) {
+    for (let wx = x + 4; wx < x + 42; wx += 8) ctx.fillRect(wx, wy, 4, 3);
+  }
+  ctx.fillStyle = '#c9c3b3';
+  for (let px = x + 4; px < x + 46; px += 10) ctx.fillRect(px, b - 6, 2.5, 6);
+  ctx.fillStyle = '#2f8f4f';
+  ctx.beginPath(); ctx.arc(x + 8, b - 2, 4, 0, Math.PI * 2); ctx.arc(x + 38, b - 2, 4, 0, Math.PI * 2); ctx.fill();
+}
+
+function drawBrasilia() {
+  const a = S * dpr;
+  ctx.setTransform(a, 0, 0, a, -camX * 0.25 * a, OFF * dpr);
+  for (let i = Math.floor(camX * 0.25 / 320) - 1; i <= Math.floor((camX * 0.25 + VW) / 320) + 1; i++) {
+    drawLandmark(LANDMARK_PATTERN[((i % 6) + 6) % 6], i * 320 + 160);
+  }
+  ctx.setTransform(a, 0, 0, a, -camX * 0.55 * a, OFF * dpr);
+  for (let i = Math.floor(camX * 0.55 / 130) - 1; i <= Math.floor((camX * 0.55 + VW) / 130) + 1; i++) {
+    quadra(i * 130, 40 + ((((i * 37) % 30) + 30) % 30));
+  }
+}
+
+// Paletas: a Dri e a pessoa que vai encontrá-la (troque o 'voce' pelo seu avatar)
+const PAL = {
+  adria: { hair: '#4a2412', streak: '#2f7bff', sweater: '#1f5a3a', pants: '#3a3a40', skin: '#f2c29b', eye: '#2a1a10' },
+  voce:  { hair: '#2b2b2b', streak: null, sweater: '#161616', pants: '#3d3d44', skin: '#f0c4a0', eye: '#222', glasses: true }
+};
+
+// Pessoa em pixel art: origem nos pés (x, y=pés)
+function person(x, y, face, walking, step, c) {
+  const k = 0.8;
+  const swing = walking ? Math.sin(step) * 1.5 : 0;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(face * k, k);
+
+  // calça
+  ctx.fillStyle = c.pants;
+  ctx.fillRect(-4.5 + swing, -12, 4, 12);
+  ctx.fillRect(0.5 - swing, -12, 4, 12);
+  // tênis brancos com listra preta
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(-6 + swing, -2.5, 5.5, 2.5);
+  ctx.fillRect(0 - swing, -2.5, 5.5, 2.5);
+  ctx.fillStyle = '#111';
+  ctx.fillRect(-6 + swing, -1.2, 5.5, 0.5);
+  ctx.fillRect(0 - swing, -1.2, 5.5, 0.5);
+  // blusa e braços
+  ctx.fillStyle = c.sweater;
+  ctx.fillRect(-5, -24, 10, 12);
+  ctx.fillRect(-7, -23, 2.5, 9);
+  ctx.fillRect(4.5, -23, 2.5, 9);
+  // mãos e pescoço
+  ctx.fillStyle = c.skin;
+  ctx.fillRect(-7, -14, 2.2, 2);
+  ctx.fillRect(4.8, -14, 2.2, 2);
+  ctx.fillRect(-1.2, -25.5, 2.4, 1.6);
+  // cabelo de trás
+  ctx.fillStyle = c.hair;
+  ctx.beginPath(); ctx.arc(0, -33, 6.5, 0, Math.PI * 2); ctx.fill();
+  for (const [cx, cy] of [[-6, -30], [6, -30], [-4, -38], [4, -38], [-6.5, -24], [6.5, -24]]) {
+    ctx.beginPath(); ctx.arc(cx, cy, 2.6, 0, Math.PI * 2); ctx.fill();
+  }
+  // rosto
+  ctx.fillStyle = c.skin;
+  ctx.beginPath(); ctx.ellipse(0, -30, 4.3, 5, 0, 0, Math.PI * 2); ctx.fill();
+  // franja
+  ctx.fillStyle = c.hair;
+  ctx.fillRect(-4.3, -36, 8.6, 2.2);
+  // olhos e boca
+  ctx.fillStyle = c.eye;
+  ctx.fillRect(-2.4, -31, 1, 1.4);
+  ctx.fillRect(1.4, -31, 1, 1.4);
+  ctx.fillRect(-0.8, -26.8, 1.6, 0.4);
+  // óculos
+  if (c.glasses) {
+    ctx.strokeStyle = '#222'; ctx.lineWidth = 0.6;
+    ctx.strokeRect(-3.4, -32.4, 3, 2.8);
+    ctx.strokeRect(0.4, -32.4, 3, 2.8);
+    ctx.beginPath(); ctx.moveTo(-0.4, -31); ctx.lineTo(0.4, -31); ctx.stroke();
+  }
+  // mechas azuis
+  if (c.streak) {
+    ctx.strokeStyle = c.streak; ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.moveTo(3, -36); ctx.lineTo(4.5, -33); ctx.lineTo(3, -30); ctx.lineTo(5, -25); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-4, -36); ctx.lineTo(-5.5, -32); ctx.lineTo(-4, -28); ctx.lineTo(-6, -24); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function draw() {
+  // céu (espaço da tela)
+  const g = ctx.createLinearGradient(0, 0, 0, CSSH);
+  g.addColorStop(0, '#5ec8ff');
+  g.addColorStop(1, '#d9f3ff');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, CSSW, CSSH);
+  if (night > 0) {
+    const ng = ctx.createLinearGradient(0, 0, 0, CSSH);
+    ng.addColorStop(0, '#0b0b2e');
+    ng.addColorStop(1, '#2a1550');
+    ctx.globalAlpha = night;
+    ctx.fillStyle = ng;
+    ctx.fillRect(0, 0, CSSW, CSSH);
+    if (!stars) {
+      stars = [];
+      for (let i = 0; i < 70; i++) stars.push({ x: Math.random(), y: Math.random() * 0.6 });
+    }
+    ctx.fillStyle = '#fff';
+    for (const s of stars) { ctx.globalAlpha = night * 0.9; ctx.fillRect(s.x * CSSW, s.y * CSSH, 2, 2); }
+    ctx.globalAlpha = 1;
+  }
+
+  // mundo
+  const a = S * dpr;
+  ctx.setTransform(a, 0, 0, a, -camX * a, OFF * dpr);
+
+  ctx.fillStyle = '#fff';
+  for (const c of clouds) if (c.x - camX > -40 && c.x - camX < VW + 40) cloud(c.x, c.y, c.s);
+
+  drawBrasilia();
+
+  // calçada e rua de asfalto com faixas
+  ctx.setTransform(a, 0, 0, a, -camX * a, OFF * dpr);
+  ctx.fillStyle = '#b9b4a8';
+  ctx.fillRect(camX - 10, GROUND - 3, VW + 40, 3);
+  ctx.fillStyle = '#3a3d44';
+  ctx.fillRect(camX - 10, GROUND, VW + 40, 200);
+  ctx.fillStyle = '#eaeaea';
+  ctx.fillRect(camX - 10, GROUND + 1, VW + 40, 0.8);
+  ctx.fillStyle = '#ffd23f';
+  for (let x = Math.floor((camX - 10) / 24) * 24; x < camX + VW + 30; x += 24) {
+    ctx.fillRect(x, GROUND + 14, 12, 1.2);
+  }
+
+  // elementos
+  for (const e of ents) {
+    if (e.x < camX - 60 || e.x > camX + VW + 60) continue;
+    if (e.k === 'block') block(e);
+    if (e.k === 'fork') { castle(e.x + 10); house(e.x + 90); }
+    if (e.k === 'end') heart(e.x, GROUND - 30);
+  }
+
+  player();
+
+  if (ending) {
+    scooter(meetX + 16);
+    banner(meetX + 16);
+    person(meetX + 16, GROUND - 6, -1, false, 0, PAL.voce);
+    person(A.x, GROUND, 1, A.walking, A.step, PAL.adria);
+  }
+
+  drawFireworks();
+  if (night > 0.5) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (night - 0.5) * 2);
+    ctx.fillStyle = '#fff';
+    ctx.font = `bold ${Math.min(CSSW * 0.13, 80)}px system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.shadowColor = '#ff4d8d';
+    ctx.shadowBlur = 24;
+    ctx.fillText('eu te amo', CSSW / 2, CSSH * 0.2);
+    ctx.restore();
+  }
+}
+
+/* ============================ SOM ============================ */
+// Efeitos sintetizados no navegador (sem arquivos de áudio)
+let AC = null, master = null, engOsc = null, engGain = null, audioReady = false;
+
+function ensureAudio() {
+  if (audioReady) return;
+  AC = new (window.AudioContext || window.webkitAudioContext)();
+  master = AC.createGain();
+  master.gain.value = 0.6;
+  master.connect(AC.destination);
+  audioReady = true;
+  playDoorClose();
+  setTimeout(playEngineStart, 500);
+  setTimeout(startEngineLoop, 1300);
+}
+
+function noiseSrc(dur) {
+  const len = Math.floor(AC.sampleRate * dur);
+  const buf = AC.createBuffer(1, len, AC.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const s = AC.createBufferSource();
+  s.buffer = buf;
+  return s;
+}
+
+function noiseFx(dur, type, f0, q, vol, f1) {
+  const s = noiseSrc(dur);
+  const flt = AC.createBiquadFilter();
+  flt.type = type; flt.frequency.value = f0; flt.Q.value = q;
+  if (f1) flt.frequency.exponentialRampToValueAtTime(f1, AC.currentTime + dur);
+  const g = AC.createGain();
+  g.gain.setValueAtTime(vol, AC.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, AC.currentTime + dur);
+  s.connect(flt); flt.connect(g); g.connect(master);
+  s.start();
+}
+
+function playDoorClose() { if (audioReady) noiseFx(0.25, 'lowpass', 900, 1, 0.8, 200); }
+function playDoorOpen()  { if (audioReady) noiseFx(0.35, 'bandpass', 500, 2, 0.6, 1500); }
+function playBrake()     { if (audioReady) noiseFx(0.6, 'bandpass', 2200, 6, 0.35, 1400); }
+
+function playHorn() {
+  if (!audioReady) return;
+  [370, 466].forEach(f => {
+    const o = AC.createOscillator();
+    o.type = 'square'; o.frequency.value = f;
+    const g = AC.createGain();
+    const t = AC.currentTime;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.2, t + 0.02);
+    g.gain.setValueAtTime(0.2, t + 0.5);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.6);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + 0.65);
+  });
+}
+
+function playEngineStart() {
+  if (!audioReady) return;
+  const t = AC.currentTime;
+  const o = AC.createOscillator();
+  o.type = 'sawtooth';
+  o.frequency.setValueAtTime(30, t);
+  o.frequency.exponentialRampToValueAtTime(120, t + 0.6);
+  o.frequency.exponentialRampToValueAtTime(55, t + 1.0);
+  const flt = AC.createBiquadFilter();
+  flt.type = 'lowpass'; flt.frequency.value = 500;
+  const g = AC.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.15, t + 0.2);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+  o.connect(flt); flt.connect(g); g.connect(master);
+  o.start(t); o.stop(t + 1.2);
+}
+
+function startEngineLoop() {
+  if (!audioReady || engOsc) return;
+  engOsc = AC.createOscillator();
+  engOsc.type = 'sawtooth';
+  engOsc.frequency.value = 55;
+  const flt = AC.createBiquadFilter();
+  flt.type = 'lowpass'; flt.frequency.value = 400;
+  engGain = AC.createGain();
+  engGain.gain.value = 0.0001;
+  engGain.gain.setTargetAtTime(0.08, AC.currentTime, 0.3);
+  engOsc.connect(flt); flt.connect(engGain); engGain.connect(master);
+  engOsc.start();
+}
+
+function stopEngine() {
+  if (engGain) engGain.gain.setTargetAtTime(0.0001, AC.currentTime, 0.2);
+}
+
+// Acelera o motor quando ela dirige; marcha lenta quando para
+function updateEngineSound() {
+  if (!engOsc) return;
+  const moving = K.left || K.right;
+  engOsc.frequency.setTargetAtTime(moving ? 95 : 55, AC.currentTime, 0.15);
+}
+
+function playEndingSound() {
+  if (!audioReady) return;
+  playDoorOpen();
+  setTimeout(playHorn, 400);
+  setTimeout(stopEngine, 900);
+  setTimeout(playDoorClose, 1800);
+}
+
+addEventListener('keydown', ensureAudio);
+addEventListener('pointerdown', ensureAudio);
+
+/* ============================ CONTROLES ============================ */
+const KEYS = { ArrowLeft: 'left', a: 'left', A: 'left', ArrowRight: 'right', d: 'right', D: 'right' };
+addEventListener('keydown', e => {
+  if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+    if (!e.repeat) JUMP = true;
+    e.preventDefault(); return;
+  }
+  const k = KEYS[e.key];
+  if (k) { K[k] = true; e.preventDefault(); }
+});
+addEventListener('keyup', e => {
+  const k = KEYS[e.key];
+  if (k) K[k] = false;
+});
+document.querySelectorAll('.ctl').forEach(b => {
+  const k = b.dataset.k;
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    if (k === 'jump') JUMP = true; else K[k] = true;
+  });
+  const off = () => { if (k !== 'jump') K[k] = false; };
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, off));
+});
+
+/* ============================ LOOP ============================ */
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+resize();
+setupDecor();
+resetGame();
+document.getElementById('startBtn').onclick = () => {
+  started = true;
+  ensureAudio();
+  document.getElementById('start').style.display = 'none';
+};
+loop();
+</script>
+</body>
+</html>
